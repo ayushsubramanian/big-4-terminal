@@ -1,65 +1,109 @@
-import Image from "next/image";
+import { getBankingData } from "@/services/finnhub";
+import { getTopNews } from "@/services/newsApi";
+import { getFredData } from "@/services/fredApi";
+import { getAiAnalysis } from "@/services/openai";
+import { MarqueeNews } from "@/components/MarqueeNews";
+import { BankCard } from "@/components/BankCard";
+import { ValuationScatterPlot } from "@/components/ValuationScatterPlot";
+import { MacroTimeline } from "@/components/MacroTimeline";
+import { AIBriefing } from "@/components/AIBriefing";
+import { mockNews, mockBankingData, mockFredData } from "@/services/mockData";
 
-export default function Home() {
+export const revalidate = 3600; // Revalidate every hour by default
+
+export default async function DashboardPage() {
+  // 1. Fetch News
+  const news = await getTopNews();
+
+  // 2. Fetch Banking Data
+  const tickers = ["JPM", "BAC", "C", "WFC"];
+  const names = {
+    JPM: "JPMorgan Chase & Co.",
+    BAC: "Bank of America Corp.",
+    C: "Citigroup Inc.",
+    WFC: "Wells Fargo & Co."
+  };
+  
+  const bankDataPromises = tickers.map(ticker => getBankingData(ticker));
+  const bankDataResults = await Promise.all(bankDataPromises);
+  
+  const banks = tickers.map((ticker, index) => ({
+    ticker,
+    name: names[ticker as keyof typeof names],
+    data: bankDataResults[index]
+  }));
+
+  // 3. Fetch Macro Data
+  const fredData = await getFredData();
+
+  // 4. Calculate inputs for AI
+  const jpmData = banks.find(b => b.ticker === "JPM")!.data;
+  const bacData = banks.find(b => b.ticker === "BAC")!.data;
+  const avgPb = banks.reduce((sum, b) => sum + b.data.priceToBook, 0) / banks.length;
+
+  // 5. Fetch AI Analysis
+  const aiAnalysis = await getAiAnalysis(jpmData.priceToBook, bacData.priceToBook, fredData.fedFunds, avgPb);
+
+  const isLive = news !== mockNews && jpmData !== mockBankingData.JPM && fredData !== mockFredData;
+
+  // Prepare Scatter Plot Data
+  const scatterData = banks.map(b => ({
+    ticker: b.ticker,
+    pbRatio: b.data.priceToBook,
+    divYield: b.data.dividendYield,
+    peRatio: b.data.peRatio
+  }));
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="h-screen overflow-hidden bg-[#0f172a] text-slate-50 flex flex-col font-sans selection:bg-[#d4af37]/30">
+      <header>
+        <MarqueeNews news={news} />
+        <div className="py-3 px-8 border-b border-white/5 bg-[#002147]/80 backdrop-blur-md">
+          <div className="max-w-7xl mx-auto flex justify-between items-end">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent">
+                BIG-4 TERMINAL
+              </h1>
+              <p className="text-[#d4af37] text-sm font-medium tracking-wide mt-1">
+                AI-Driven Analytics & Risk Oversight for Tier-1 US Banks
+              </p>
+            </div>
+            <div className="text-right hidden sm:block">
+              <p className="text-xs text-slate-400 font-mono">LIVE // {new Date().toISOString().split("T")[0]}</p>
+              <div className="flex items-center justify-end space-x-2 mt-1">
+                <div className={`w-2 h-2 rounded-full animate-pulse ${isLive ? "bg-green-400 shadow-[0_0_8px_rgba(74,222,128,0.5)]" : "bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.5)]"}`} />
+                <p className="text-sm font-bold text-slate-300">
+                  REAL-TIME FEED: <span className={isLive ? "text-green-400" : "text-red-400"}>{isLive ? "ACTIVE" : "NOT ACTIVE"}</span>
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      </header>
+
+      <div className="flex-1 max-w-7xl mx-auto w-full p-4 flex flex-col gap-4 min-h-0 overflow-hidden">
+        
+        {/* Tier 1: Bank Cards Grid */}
+        <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {banks.map((bank) => (
+            <BankCard key={bank.ticker} ticker={bank.ticker} name={bank.name} data={bank.data} />
+          ))}
+        </section>
+
+        {/* Tier 2: Deep Analytics & AI */}
+        <section className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-1 h-full min-h-0">
+            <ValuationScatterPlot data={scatterData} />
+          </div>
+          <div className="lg:col-span-1 h-full min-h-0">
+            <MacroTimeline data={fredData.yieldSpread} />
+          </div>
+          <div className="lg:col-span-1 h-full min-h-0">
+            <AIBriefing analysis={aiAnalysis} />
+          </div>
+        </section>
+
+      </div>
+    </main>
   );
 }
